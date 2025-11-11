@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>منصه امتحانات الكترونيه خاصه بي ABDALNASER</title>
+<style>
+:root{--bg:linear-gradient(135deg,#e0f7fa,#80deea);--card:#ffffff;--accent:#00796b;--accent-dark:#004d40;--muted:#555}
+body{font-family:Tahoma,'Segoe UI',Roboto,Arial;background:var(--bg);margin:0;padding:20px;color:#111}
+.container{max-width:1100px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;padding:12px 20px;background:rgba(0,121,107,0.85);border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.1)}
+h1{font-size:26px;margin:0;color:#fff;letter-spacing:1px}
+.card{background:var(--card);border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,0.06);padding:20px;margin-bottom:14px}
+.flex{display:flex;gap:12px}
+.btn{background:var(--accent);color:#fff;padding:10px 14px;border-radius:8px;border:0;cursor:pointer;transition:0.25s}
+.btn:hover{background:var(--accent-dark)}
+.btn.secondary{background:transparent;color:var(--accent);border:1px solid rgba(0,121,107,.3)}
+.input-sm{padding:6px;border-radius:6px;border:1px solid #ccc}
+input,select,textarea{padding:8px;border-radius:8px;border:1px solid #ccc;width:100%;box-sizing:border-box}
+label{font-size:14px;margin-bottom:6px;display:block}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hidden{display:none}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px;border-bottom:1px solid #f0f2f5;text-align:right;vertical-align:top}
+.exam-question{margin-bottom:12px;padding:12px;border-radius:8px;border:1px dashed #ccc;background:#e0f2f1}
+.notice{background:#fff7ed;padding:8px;border-radius:8px;border:1px solid #ffe3b8;color:#7a4b00}
+.actions{display:flex;gap:8px;justify-content:flex-start}
+.small{font-size:13px;color:var(--muted)}
+.kv{font-weight:600;color:var(--accent-dark)}
+.results-table th, .results-table td{font-size:13px}
+.q-type{font-weight:600;margin-bottom:6px}
+textarea{min-height:80px}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+  <h1>منصهĈĤËĘŦĄĤ</h1>
+  <div class="small"> <strong id="headerAdminName">عبدالناصر</strong></div>
+</header>
+
+<div id="app"></div>
+</div>
+
+<script>
+/* ------------------ مفاتيح التخزين ------------------ */
+const LS_KEYS = { USERS:'exam_users', EXAMS:'exam_exams', LOG:'exam_log' };
+const MAX_QUESTIONS = 100; // حد الأسئلة الجديد
+
+/* ---------- وظائف مساعدة ---------- */
+function read(key){ return JSON.parse(localStorage.getItem(key) || '[]'); }
+function write(key,data){ localStorage.setItem(key, JSON.stringify(data)); }
+function nowStr(){ return new Date().toLocaleString(); }
+function log(action, desc){ const logs = read(LS_KEYS.LOG); logs.push({ time: nowStr(), action, desc }); write(LS_KEYS.LOG, logs); }
+function escapeHtml(s){ if(typeof s !== 'string') return s; return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'); }
+
+/* ---------- تهيئة بيانات افتراضية ---------- */
+if(!localStorage.getItem(LS_KEYS.USERS)){
+  write(LS_KEYS.USERS, [
+    { id:1, username:'عبد الناصر', password:'admin123', role:'admin' },
+    { id:2, username:'student1', password:'pass1', role:'student' },
+    { id:3, username:'student2', password:'pass2', role:'student' },
+    { id:4, username:'student3', password:'pass3', role:'student' },
+    { id:5, username:'student4', password:'pass4', role:'student' }
+  ]);
+}
+if(!localStorage.getItem(LS_KEYS.EXAMS)){ write(LS_KEYS.EXAMS, []); }
+if(!localStorage.getItem(LS_KEYS.LOG)){ write(LS_KEYS.LOG, []); }
+
+/* ---------- التحكم في العرض حسب المستخدم ---------- */
+function render(){
+  const app = document.getElementById('app');
+  const cur = JSON.parse(sessionStorage.getItem('exam_current_user') || 'null');
+  document.getElementById('headerAdminName').textContent = getAdminName();
+  app.innerHTML = '';
+  if(!cur) renderLogin(app);
+  else if(cur.role === 'admin') renderAdmin(app);
+  else renderStudent(app);
+}
+
+function getAdminName(){
+  const users = read(LS_KEYS.USERS);
+  const admin = users.find(u=>u.role==='admin');
+  return admin ? admin.username : 'admin';
+}
+
+/* ---------- شاشة تسجيل الدخول (المحدثة) ---------- */
+function renderLogin(app){
+  app.innerHTML = `
+    <div class="card">
+      <h3>تسجيل الدخول</h3>
+      <div class="cols">
+        <div>
+          <label>نوع الحساب</label>
+          <select id="roleSelect"><option value="student">طالب</option><option value="admin">مدير</option></select>
+        </div>
+        <div>
+          <label>اسم المستخدم</label>
+          <input id="username" placeholder="اكتب اسم المستخدم">
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <label>كلمة المرور</label>
+        <input id="password" type="password" placeholder="كلمة المرور">
+      </div>
+      <div style="margin-top:12px" class="flex">
+        <button class="btn" id="loginBtn">دخول</button>
+        <button class="btn secondary" id="goToRegisterBtn">تسجيل طالب جديد</button>
+      </div>
+      <div class="small" style="margin-top:8px"></div>
+    </div>
+  `;
+  document.getElementById('loginBtn').onclick = ()=>{
+    const u = document.getElementById('username').value.trim();
+    const p = document.getElementById('password').value;
+    const r = document.getElementById('roleSelect').value;
+    const users = read(LS_KEYS.USERS);
+    const found = users.find(x => x.username === u && x.password === p && x.role === r);
+    if(!found){ alert('بيانات غير صحيحة'); return; }
+    sessionStorage.setItem('exam_current_user', JSON.stringify(found));
+    log('دخول', `${found.role} ${found.username} سجل الدخول`);
+    render();
+  };
+  
+  // إضافة معالج زر التسجيل الجديد
+  document.getElementById('goToRegisterBtn').onclick = () => renderRegister(app); 
+}
+
+/* ---------- شاشة تسجيل الطالب الجديد (الجديدة) ---------- */
+function renderRegister(app) {
+  app.innerHTML = `
+    <div class="card">
+      <h3>تسجيل طالب جديد</h3>
+      <div style="margin-top:8px">
+        <label>اسم المستخدم (الطالب)</label>
+        <input id="regUsername" placeholder="اكتب اسم المستخدم">
+      </div>
+      <div style="margin-top:8px">
+        <label>كلمة المرور</label>
+        <input id="regPassword" type="password" placeholder="كلمة المرور">
+      </div>
+      <div style="margin-top:12px" class="flex">
+        <button class="btn" id="registerBtn">تسجيل</button>
+        <button class="btn secondary" id="backToLogin">العودة لتسجيل الدخول</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('backToLogin').onclick = () => render();
+
+  document.getElementById('registerBtn').onclick = () => {
+    const newName = document.getElementById('regUsername').value.trim();
+    const newPass = document.getElementById('regPassword').value;
+
+    if (!newName || !newPass) {
+      alert('الرجاء إدخال اسم المستخدم وكلمة المرور');
+      return;
+    }
+    if (newPass.length < 4) {
+      alert('كلمة المرور يجب أن تكون 4 أحرف أو أكثر.');
+      return;
+    }
+
+    const users = read(LS_KEYS.USERS);
+
+    // التحقق من عدم تكرار اسم المستخدم
+    if (users.some(u => u.username === newName)) {
+      alert('اسم المستخدم موجود بالفعل. الرجاء اختيار اسم آخر.');
+      return;
+    }
+    
+    // إنشاء معرف فريد للطالب الجديد
+    const newId = Date.now(); 
+
+    const newStudent = {
+      id: newId,
+      username: newName,
+      password: newPass,
+      role: 'student'
+    };
+
+    users.push(newStudent);
+    write(LS_KEYS.USERS, users);
+
+    // تسجيل الدخول للطالب الجديد مباشرةً بعد التسجيل
+    sessionStorage.setItem('exam_current_user', JSON.stringify(newStudent));
+    log('تسجيل جديد', `طالب جديد ${newName} قام بالتسجيل الذاتي.`);
+
+    alert(`تم التسجيل بنجاح! مرحباً بك يا ${newName}.`);
+    render(); // الانتقال للوحة الطالب
+  };
+}
+
+/* ---------- لوحة المدير (المحدثة مع إضافة طالب) ---------- */
+function renderAdmin(app){
+  const users = read(LS_KEYS.USERS);
+  const exams = read(LS_KEYS.EXAMS);
+  const logs = read(LS_KEYS.LOG).slice().reverse();
+  const admin = users.find(u=>u.role==='admin') || { username:'عبد الناصر', password:'' };
+
+  app.innerHTML = `
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><h3>لوحة المدير</h3><div class="small">أنت: <strong>${escapeHtml(admin.username)}</strong></div></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="logoutAdmin">خروج</button>
+      </div>
+    </div>
+
+    <hr style="margin:12px 0">
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="card" style="padding:12px">
+        <h4>إعدادات حساب المدير</h4>
+        <label>اسم المستخدم (المدير)</label>
+        <input id="adminName" value="${escapeHtml(admin.username)}">
+        <label style="margin-top:8px">كلمة مرور المدير</label>
+        <input id="adminPass" value="${escapeHtml(admin.password)}">
+        <div style="margin-top:8px" class="flex">
+          <button class="btn" id="saveAdminCred">حفظ بيانات المدير</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:12px">
+        <h4>إضافة طالب جديد</h4>
+        <label>اسم مستخدم الطالب</label>
+        <input id="newStuName" placeholder="مثال: student5">
+        <label style="margin-top:8px">كلمة المرور الافتراضية</label>
+        <input id="newStuPass" placeholder="مثال: pass5">
+        <div style="margin-top:8px" class="flex">
+          <button class="btn" id="addNewStudentBtn">إضافة الطالب</button>
+        </div>
+      </div>
+    </div>
+
+    <hr style="margin:12px 0">
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="card" style="padding:12px">
+        <h4>إدارة الطلاب الحاليين</h4>
+        <div class="small">تعديل كلمات المرور أو إعادة التعيين</div>
+        <table id="studentsTable">
+          <tr><th>اسم المستخدم</th><th>كلمة المرور</th><th>أفعال</th></tr>
+          ${users.filter(u=>u.role==='student').map(s=>`
+            <tr data-id="${s.id}">
+              <td>${escapeHtml(s.username)}</td>
+              <td><input class="stu-pass input-sm" value="${escapeHtml(s.password)}" data-id="${s.id}"></td>
+              <td class="actions">
+                <button class="btn secondary save-stu" data-id="${s.id}">حفظ</button>
+                <button class="btn secondary reset-stu" data-id="${s.id}">إعادة</button>
+              </td>
+            </tr>
+          `).join('')}
+        </table>
+      </div>
+      
+      <div class="card" style="padding:12px">
+        <h4>السجل (آخر الأحداث)</h4>
+        <div style="display:flex;gap:8px;margin-bottom:8px">
+          <button class="btn secondary" id="clearLogBtn">حذف السجل</button>
+        </div>
+        <table>
+          <tr><th>الوقت</th><th>الفعل</th><th>الوصف</th></tr>
+          ${logs.slice(0,30).map(l=>`<tr><td style="white-space:nowrap">${l.time}</td><td>${escapeHtml(l.action)}</td><td>${escapeHtml(l.desc)}</td></tr>`).join('')}
+        </table>
+      </div>
+    </div>
+
+    <div style="margin-top:12px" class="card" style="padding:12px">
+      <h4>الامتحانات</h4>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <button class="btn" id="addExamBtn">إضافة امتحان جديد</button>
+      </div>
+      ${exams.length ? exams.map(ex=>`
+        <div class="exam-question">
+          <strong>${escapeHtml(ex.title)}</strong> — <span class="small">${ex.questions.length} سؤال</span>
+          <div class="actions" style="margin-top:6px">
+            <button class="btn secondary view-results" data-id="${ex.id}">عرض النتائج</button>
+            <button class="btn secondary delete-exam" data-id="${ex.id}">حذف الامتحان</button>
+          </div>
+        </div>
+      `).join('') : '<div class="notice">لا توجد امتحانات</div>'}
+    </div>
+
+    <div id="adminDynamicArea"></div>
+  </div>
+  `;
+
+  // handlers
+  document.getElementById('logoutAdmin').onclick = ()=>{ sessionStorage.removeItem('exam_current_user'); render(); };
+  document.getElementById('saveAdminCred').onclick = saveAdminCred;
+  // إضافة معالج لزر إضافة طالب جديد
+  document.getElementById('addNewStudentBtn').onclick = addNewStudent; 
+  document.getElementById('addExamBtn').onclick = ()=> renderExamBuilder(document.getElementById('adminDynamicArea'));
+
+  Array.from(document.querySelectorAll('.save-stu')).forEach(b=>{
+    b.onclick = ()=>{
+      const id = parseInt(b.getAttribute('data-id'));
+      const input = document.querySelector(`.stu-pass[data-id="${id}"]`);
+      const newPass = input.value;
+      const users = read(LS_KEYS.USERS);
+      const u = users.find(x=>x.id===id);
+      if(!u){ alert('المستخدم غير موجود'); return; }
+      const old = u.password; u.password = newPass; write(LS_KEYS.USERS, users);
+      log('تعديل كلمة مرور طالب', `المدير غيّر كلمة مرور طالب ${u.username} من ${old} إلى ${newPass}`);
+      alert('تم حفظ كلمة مرور الطالب'); render();
+    };
+  });
+
+  Array.from(document.querySelectorAll('.reset-stu')).forEach(b=>{
+    b.onclick = ()=>{
+      const id = parseInt(b.getAttribute('data-id'));
+      const users = read(LS_KEYS.USERS);
+      const u = users.find(x=>x.id===id);
+      if(!u){ alert('المستخدم غير موجود'); return; }
+      const defaultPass = 'pass'+(id-1);
+      const old = u.password; u.password = defaultPass; write(LS_KEYS.USERS, users);
+      log('إعادة كلمة مرور طالب', `المدير أعاد كلمة مرور طالب ${u.username} من ${old} إلى ${defaultPass}`);
+      alert('تمت إعادة كلمة المرور الافتراضية للطالب: ' + defaultPass); render();
+    };
+  });
+
+  Array.from(document.querySelectorAll('.view-results')).forEach(b=>{
+    b.onclick = ()=>{
+      const id = parseInt(b.getAttribute('data-id'));
+      const exams = read(LS_KEYS.EXAMS);
+      const ex = exams.find(e=>e.id===id);
+      if(!ex){ alert('الامتحان غير موجود'); return; }
+      renderExamResults(ex);
+    };
+  });
+
+  Array.from(document.querySelectorAll('.delete-exam')).forEach(b=>{
+    b.onclick = ()=>{
+      const id = parseInt(b.getAttribute('data-id'));
+      if(!confirm('هل أنت متأكد من حذف هذا الامتحان؟ ستفقد كل نتائجه.')) return;
+      let exams = read(LS_KEYS.EXAMS); exams = exams.filter(e=>e.id!==id); write(LS_KEYS.EXAMS, exams);
+      log('حذف امتحان', `تم حذف الامتحان ${id} بواسطة المدير`);
+      alert('تم حذف الامتحان'); render();
+    };
+  });
+
+  // حذف السجل مع طلب كلمة مرور المدير
+  document.getElementById('clearLogBtn').onclick = ()=>{
+    const users = read(LS_KEYS.USERS);
+    const admin = users.find(u=>u.role==='admin');
+    const pass = prompt('ادخل كلمة مرور المدير للتأكيد:');
+    if(pass === null) return;
+    if(!admin){ alert('لا يوجد حساب مدير'); return; }
+    if(pass !== admin.password){ alert('كلمة المرور غير صحيحة'); return; }
+    if(!confirm('هل تريد بالفعل حذف كل السجل؟ هذا الإجراء لا يمكن التراجع عنه.')) return;
+    write(LS_KEYS.LOG, []);
+    log('حذف سجل', `تم حذف السجل بواسطة ${admin.username}`); 
+    alert('تم حذف السجل');
+    render();
+  };
+}
+
+/* ----------------------------------------------------------------------------------
+ ** الدالة الجديدة لإضافة طالب جديد من لوحة المدير 
+ ** ---------------------------------------------------------------------------------- */
+function addNewStudent(){
+  const newName = document.getElementById('newStuName').value.trim();
+  const newPass = document.getElementById('newStuPass').value;
+
+  if(!newName || !newPass){
+    alert('يجب إدخال اسم المستخدم وكلمة المرور للطالب الجديد');
+    return;
+  }
+
+  const users = read(LS_KEYS.USERS);
+  
+  // التحقق من عدم تكرار اسم المستخدم
+  if(users.some(u => u.username === newName)){
+    alert('اسم المستخدم موجود بالفعل. الرجاء اختيار اسم آخر.');
+    return;
+  }
+
+  // إنشاء معرف فريد للطالب الجديد
+  const newId = Date.now(); 
+
+  const newStudent = {
+    id: newId,
+    username: newName,
+    password: newPass,
+    role: 'student'
+  };
+
+  users.push(newStudent);
+  write(LS_KEYS.USERS, users);
+  
+  log('إضافة طالب', `المدير أضاف الطالب الجديد "${newName}" بكلمة مرور "${newPass}"`);
+  
+  alert(`تم إضافة الطالب: ${newName} بنجاح!`);
+  render(); // إعادة عرض لوحة المدير لتحديث الجدول
+}
+
+/* حفظ بيانات المدير */
+function saveAdminCred(){
+  const newName = document.getElementById('adminName').value.trim();
+  const newPass = document.getElementById('adminPass').value;
+  if(!newName || !newPass){ alert('الاسم أو كلمة المرور لا يمكن أن تكون فارغة'); return; }
+  const users = read(LS_KEYS.USERS);
+  const adminIdx = users.findIndex(u=>u.role==='admin');
+  if(adminIdx >= 0){
+    const old = {...users[adminIdx]};
+    users[adminIdx].username = newName;
+    users[adminIdx].password = newPass;
+    write(LS_KEYS.USERS, users);
+    const cur = JSON.parse(sessionStorage.getItem('exam_current_user')||'null');
+    if(cur && cur.role==='admin'){ cur.username=newName; cur.password=newPass; sessionStorage.setItem('exam_current_user', JSON.stringify(cur)); }
+    document.getElementById('headerAdminName').textContent = newName;
+    log('تعديل بيانات المدير', `تم تغيير بيانات المدير من ${old.username} إلى ${newName}`);
+    alert('تم حفظ بيانات المدير'); render();
+  } else {
+    alert('لم يتم العثور على حساب المدير');
+  }
+}
+
+/* ---------- إنشاء الامتحان: أنواع الأسئلة المتعددة ---------- */
+function renderExamBuilder(host){
+  host.innerHTML = `
+    <div class="card">
+      <h4>إنشاء / إضافة امتحان جديد</h4>
+      <label>عنوان الامتحان</label>
+      <input id="examTitle" placeholder="مثال: امتحان الفصل الأول">
+      <div id="questionArea"></div>
+      <div style="margin-top:10px" class="flex">
+        <button class="btn" id="addQuestionBtn">إضافة سؤال</button>
+        <button class="btn secondary" id="saveExamBtn">حفظ الامتحان</button>
+        <button class="btn secondary" id="cancelExamBtn">إلغاء</button>
+      </div>
+      <div class="small" style="margin-top:8px">الحد الأقصى ${MAX_QUESTIONS} سؤالاً. لكل سؤال اختر النوع ثم املأ الحقول.</div>
+    </div>
+  `;
+  const area = host.querySelector('#questionArea');
+  let questions = [];
+
+  function createQuestionBlock(index){
+    const wrapper = document.createElement('div');
+    wrapper.className = 'exam-question';
+    wrapper.innerHTML = `
+      <h4>سؤال ${index}</h4>
+      <label class="q-type">نوع السؤال</label>
+      <select class="q-type-select">
+        <option value="mcq">اختر (اختياري — متعدد)</option>
+        <option value="fill">أكمل (إجابة قصيرة)</option>
+        <option value="justify">علّل (إجابة مفصلة)</option>
+        <option value="results">ما النتائج؟ (اجابة)</option>
+        <option value="compare">قارن (فقرة)</option>
+      </select>
+
+      <label style="margin-top:8px">نص السؤال</label>
+      <input class="q-text" placeholder="نص السؤال">
+
+      <div class="mcq-area" style="margin-top:8px">
+        <div class="cols">
+          <div><label>اختيار 1</label><input class="q-opt" placeholder="اختيار 1"></div>
+          <div><label>اختيار 2</label><input class="q-opt" placeholder="اختيار 2"></div>
+          <div><label>اختيار 3</label><input class="q-opt" placeholder="اختيار 3"></div>
+          <div><label>اختيار 4</label><input class="q-opt" placeholder="اختيار 4"></div>
+        </div>
+        <label style="margin-top:6px">الإجابة الصحيحة (1 - 4)</label>
+        <input class="q-answer" type="number" min="1" max="4" placeholder="رقم الإجابة الصحيحة">
+      </div>
+
+      <div style="margin-top:8px" class="flex">
+        <button class="btn secondary remove-q">حذف السؤال</button>
+      </div>
+    `;
+
+    // تفعيل/تعطيل منطقة الاختيارات حسب النوع
+    const typeSelect = wrapper.querySelector('.q-type-select');
+    const mcqArea = wrapper.querySelector('.mcq-area');
+    function toggleByType(){
+      const t = typeSelect.value;
+      if(t === 'mcq') mcqArea.style.display = 'block';
+      else mcqArea.style.display = 'none';
+    }
+    typeSelect.onchange = toggleByType;
+    toggleByType();
+
+    wrapper.querySelector('.remove-q').onclick = ()=>{
+      area.removeChild(wrapper);
+      questions = questions.filter(x=>x!==wrapper);
+      area.querySelectorAll('.exam-question').forEach((el,i)=> el.querySelector('h4').textContent = `سؤال ${i+1}`);
+    };
+
+    return wrapper;
+  }
+
+  host.querySelector('#addQuestionBtn').onclick = ()=>{
+    if(questions.length >= MAX_QUESTIONS){ alert('تم الوصول إلى الحد الأقصى ('+MAX_QUESTIONS+') سؤال'); return; }
+    const idx = questions.length + 1;
+    const block = createQuestionBlock(idx);
+    area.appendChild(block);
+    questions.push(block);
+  };
+
+  host.querySelector('#saveExamBtn').onclick = ()=>{
+    const title = host.querySelector('#examTitle').value.trim();
+    if(!title){ alert('اكتب عنوان الامتحان'); return; }
+    if(questions.length === 0){ alert('أضف على الأقل سؤالاً واحداً'); return; }
+
+    const qData = [];
+    for(const div of questions){
+      const type = div.querySelector('.q-type-select').value;
+      const text = div.querySelector('.q-text').value.trim();
+      if(!text){ alert('أكمل نص كل سؤال'); return; }
+
+      if(type === 'mcq'){
+        const opts = Array.from(div.querySelectorAll('.q-opt')).map(o=>o.value.trim());
+        const ans = parseInt(div.querySelector('.q-answer').value);
+        if(opts.some(o=>!o) || !ans || ans < 1 || ans > 4){ alert('تأكد من إدخال كل الاختيارات والإجابة الصحيحة لكل سؤال اختياري'); return; }
+        qData.push({ type:'mcq', text, options:opts, answer:ans });
+      } else {
+        // نصية - لا حاجة لاختيارات
+        qData.push({ type, text });
+      }
+    }
+
+    const exams = read(LS_KEYS.EXAMS);
+    const newExam = { id: Date.now(), title, questions: qData, attemptedIds: [], results: [] };
+    exams.push(newExam);
+    write(LS_KEYS.EXAMS, exams);
+    log('إضافة امتحان', `تم إنشاء امتحان جديد بعنوان "${title}"`);
+    alert('تم حفظ الامتحان بنجاح');
+    render();
+  };
+
+  host.querySelector('#cancelExamBtn').onclick = ()=> { host.innerHTML = ''; };
+}
+
+/* ---------- عرض نتائج امتحان (تفصيلي) ---------- */
+function renderExamResults(exam){
+  const host = document.getElementById('adminDynamicArea');
+  const users = read(LS_KEYS.USERS);
+  const students = users.filter(u=>u.role==='student');
+  const results = exam.results || []; // كل عنصر: { studentId, answers:[{type, answer, selected?}], scoreAuto, totalAuto, percentAuto, time }
+
+  host.innerHTML = `
+    <div class="card">
+      <h4>نتائج: ${escapeHtml(exam.title)}</h4>
+      <div style="margin-bottom:8px">
+        <button class="btn secondary" id="closeResults">إغلاق</button>
+      </div>
+
+      <h4>جميع المحاولات</h4>
+      ${results.length ? results.map((r,idx)=>{
+        const s = students.find(st=>st.id===r.studentId);
+        return `<div class="exam-question">
+          <div class="small">#${idx+1} — ${s?escapeHtml(s.username):'مستخدم غير معروف'} — <span class="small">${escapeHtml(r.time)}</span></div>
+          <div style="margin-top:8px">
+            <strong>الدرجة الآلية:</strong> ${r.scoreAuto}/${r.totalAuto} — ${r.percentAuto}% 
+          </div>
+          <div style="margin-top:8px">
+            <strong>تفاصيل الإجابات:</strong>
+            <ol>
+              ${r.answers.map((a,i)=>{
+                const q = exam.questions[i];
+                if(!q) return `<li>سؤال محذوف</li>`;
+                if(q.type === 'mcq'){
+                  const correct = q.answer;
+                  const chosen = a.selected || null;
+                  const ok = chosen === correct;
+                  return `<li><strong>(${q.type})</strong> ${escapeHtml(q.text)}<br>
+                    الاختيارات: ${q.options.map((o,j)=>`<div style="margin-right:6px">(${j+1}) ${escapeHtml(o)}</div>`).join('')}
+                    <div class="small">الإجابة المختارة: ${chosen?escapeHtml(String(chosen)):'لا يوجد'} — ${ok?'<span style="color:green">صحيحة</span>':'<span style="color:red">خاطئة</span>'} — الصحيحة: ${escapeHtml(String(correct))}</div>
+                  </li>`;
+                } else {
+                  // أسئلة نصية
+                  return `<li><strong>(${q.type})</strong> ${escapeHtml(q.text)}<br><div class="small">إجابة الطالب:</div><div style="margin-top:6px;padding:8px;border-radius:6px;background:#f7f7f7">${escapeHtml(a.answer || '')}</div></li>`;
+                }
+              }).join('')}
+            </ol>
+          </div>
+        </div>`;
+      }).join('') : '<div class="notice">لا توجد نتائج بعد</div>'}
+
+      <hr style="margin:10px 0">
+      <h4>ملخص درجات الطلاب</h4>
+      <table>
+        <tr><th>الطالب</th><th>محاولات</th><th>أعلى درجة (آلي)</th><th>متوسط (آلي)</th></tr>
+        ${students.map(st=>{
+          const stResults = results.filter(r=>r.studentId===st.id);
+          if(stResults.length===0) return `<tr><td>${escapeHtml(st.username)}</td><td>0</td><td>-</td><td>-</td></tr>`;
+          const scores = stResults.map(r=>r.scoreAuto);
+          const max = Math.max(...scores);
+          const avg = Math.round((scores.reduce((a,b)=>a+b,0)/scores.length)*100)/100;
+          return `<tr><td>${escapeHtml(st.username)}</td><td>${stResults.length}</td><td>${max}/${st.totalAuto}</td><td>${avg}/${st.totalAuto}</td></tr>`;
+        }).join('')}
+      </table>
+    </div>
+  `;
+
+  document.getElementById('closeResults').onclick = ()=> { host.innerHTML = ''; };
+}
+
+/* ---------- لوحة الطالب ---------- */
+function renderStudent(app){
+  const cur = JSON.parse(sessionStorage.getItem('exam_current_user')||'null');
+  const exams = read(LS_KEYS.EXAMS);
+  app.innerHTML = `
+    <div class="card">
+      <h3>الطالب: ${escapeHtml(cur.username)}</h3>
+      <div class="flex" style="margin-bottom:10px">
+        <button class="btn" id="logoutStudent">خروج</button>
+        <button class="btn secondary" id="studentChangePass">تغيير كلمة المرور</button>
+      </div>
+      <h4>الامتحانات المتاحة</h4>
+      ${exams.length ? exams.map(ex=>{
+        const attempted = ex.attemptedIds || [];
+        const done = attempted.includes(cur.id);
+        return `<div class="exam-question"><strong>${escapeHtml(ex.title)}</strong><br>
+                <button class="btn" id="ex-${ex.id}" ${done?'disabled':''}>${done?'تم الحل':'ابدأ الامتحان'}</button>
+                ${done?'<span class="small" style="margin-right:8px">تم الانتهاء</span>':''}
+              </div>`;
+      }).join('') : '<div class="notice">لا توجد امتحانات</div>'}
+    </div>
+  `;
+  document.getElementById('logoutStudent').onclick = ()=> { sessionStorage.removeItem('exam_current_user'); render(); };
+  document.getElementById('studentChangePass').onclick = ()=>{
+    const newPass = prompt('ادخل كلمة المرور الجديدة:');
+    if(!newPass){ alert('لم يتم ادخال كلمة مرور جديدة'); return; }
+    const users = read(LS_KEYS.USERS);
+    const u = users.find(x=>x.id===cur.id);
+    if(!u){ alert('المستخدم غير موجود'); return; }
+    u.password = newPass; write(LS_KEYS.USERS, users);
+    cur.password = newPass; sessionStorage.setItem('exam_current_user', JSON.stringify(cur));
+    log('تغيير كلمة مرور', `طالب ${cur.username} غير كلمة المرور بنفسه`);
+    alert('تم تغيير كلمة المرور بنجاح'); render();
+  };
+
+  exams.forEach(ex=>{
+    const btn = document.getElementById('ex-'+ex.id);
+    if(btn){
+      btn.onclick = ()=> renderExamForStudent(app, ex, cur);
+    }
+  });
+}
+
+/* ---------- صفحة الامتحان للطالب (تدعم أنواع الأسئلة) ---------- */
+function renderExamForStudent(app, exam, cur){
+  let scoreAuto = 0;
+  let totalAuto = 0;
+  let qIndex = 0;
+  const totalQuestions = exam.questions.length;
+
+  app.innerHTML = `
+    <div class="card" id="examCard">
+      <h3>${escapeHtml(exam.title)}</h3>
+      <div id="questionContainer"></div>
+    </div>
+  `;
+  const container = document.getElementById('questionContainer');
+
+  // سيتم جمع الإجابات بهذا الشكل
+  const answers = []; // لكل سؤال: { type:..., selected? , answer? }
+
+  function showQuestion(){
+    const q = exam.questions[qIndex];
+    const qnum = qIndex + 1;
+    let html = `<div><h4>سؤال ${qnum} من ${totalQuestions}</h4><p>${escapeHtml(q.text)}</p>`;
+    if(q.type === 'mcq'){
+      html += q.options.map((opt,i)=>`<div><label><input type="radio" name="ans" value="${i+1}"> ${escapeHtml(opt)}</label></div>`).join('');
+    } else if(q.type === 'fill'){
+      html += `<div><label>أكمل الفراغ:</label><input id="textAnswer" placeholder="اكتب إجابتك هنا"></div>`;
+    } else { // justify, results, compare
+      html += `<div><label>إجابتك:</label><textarea id="textAnswer" placeholder="اكتب إجابتك هنا"></textarea></div>`;
+    }
+    html += `<div style="margin-top:10px" class="flex">
+      <button class="btn" id="nextBtn">${qIndex===totalQuestions-1?'إنهاء':'التالي'}</button>
+      <button class="btn secondary" id="quitBtn">خروج دون حفظ</button>
+    </div></div>`;
+    container.innerHTML = html;
+
+    document.getElementById('quitBtn').onclick = ()=> {
+      if(confirm('هل تريد الخروج؟ لن يتم حفظ أي نتيجة لهذا الامتحان.')) render();
+    };
+
+    document.getElementById('nextBtn').onclick = ()=>{
+      const curQ = exam.questions[qIndex];
+      if(curQ.type === 'mcq'){
+        const sel = parseInt(document.querySelector('input[name="ans"]:checked')?.value);
+        if(!sel){ alert('اختر إجابة'); return; }
+        const correct = curQ.answer;
+        const ok = sel === correct;
+        answers.push({ type:'mcq', selected: sel });
+        if(ok) scoreAuto++;
+        totalAuto++;
+      } else {
+        const val = document.getElementById('textAnswer').value.trim();
+        if(!val){ alert('اكتب إجابة'); return; }
+        answers.push({ type: curQ.type, answer: val });
+      }
+      qIndex++;
+      if(qIndex < totalQuestions) showQuestion();
+      else finishExam();
+    };
+  }
+
+  showQuestion();
+
+  function finishExam(){
+    // حساب النسبة الآلية (من الأسئلة mcq فقط)
+    const percentAuto = totalAuto>0 ? Math.round((scoreAuto/totalAuto)*100) : 0;
+    container.innerHTML = `<h3>انتهى الامتحان</h3><p>الدرجة الآلية: ${scoreAuto} من ${totalAuto} (${percentAuto}%)</p>`;
+
+    // حفظ النتيجة والإجابات في exam.results
+    const exams = read(LS_KEYS.EXAMS);
+    const ex = exams.find(e=>e.id === exam.id);
+    ex.attemptedIds = ex.attemptedIds || [];
+    ex.results = ex.results || [];
+    ex.attemptedIds.push(cur.id);
+    ex.results.push({
+      studentId: cur.id,
+      answers: answers,
+      scoreAuto: scoreAuto,
+      totalAuto: totalAuto,
+      percentAuto: percentAuto,
+      time: nowStr()
+    });
+    write(LS_KEYS.EXAMS, exams);
+    log('انتهاء امتحان', `الطالب ${cur.username} أنهى امتحان "${exam.title}" — درجة آلية: ${scoreAuto}/${totalAuto}`);
+    const backBtn = document.createElement('button');
+    backBtn.className = 'btn secondary';
+    backBtn.textContent = 'العودة للوحة الطالب';
+    backBtn.style.marginTop = '10px';
+    backBtn.onclick = ()=> render();
+    container.appendChild(backBtn);
+  }
+}
+
+/* ---------- بدء الواجهة ---------- */
+render();
+
+</script>
+</body>
+</html>
